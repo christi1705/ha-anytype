@@ -1,5 +1,5 @@
 name: Anytype
-version: "0.1.0"
+version: "0.1.1"
 slug: anytype
 description: Anytype ohne Oberfläche (anytype-cli) – stellt deine Anytype-Spaces der Integration „Anytype Bridge“ bereit.
 url: https://github.com/christi1705/ha-anytype

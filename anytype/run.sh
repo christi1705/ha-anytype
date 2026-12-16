@@ -90,6 +90,24 @@ if [ -z "$ACC" ]; then
   log "Bot-Konto angelegt. Konto-ID: ${ACC}"
 fi
 
+# Nach einem Neustart meldet der Server das Konto erst nach dem automatischen
+# Login an. Vorher lehnt die anytype-cli Befehle mit „account_mismatch“ ab.
+i=0
+until anytype auth status --json 2>/dev/null \
+    | jq -e --arg acc "$ACC" '.result.account.id == $acc and .result.account.observation == "live"' > /dev/null 2>&1; do
+  i=$((i + 1))
+  if ! kill -0 "$SERVE_PID" 2>/dev/null; then
+    log "FEHLER: Anytype-Server wurde beendet."
+    exit 1
+  fi
+  if [ "$i" -gt 90 ]; then
+    log "FEHLER: Bot-Konto ist nach 3 Minuten noch nicht angemeldet."
+    exit 1
+  fi
+  sleep 2
+done
+log "Bot-Konto angemeldet."
+
 # --- 2. API-Key ----------------------------------------------------------------
 if [ "$READ_ONLY" = "true" ]; then
   MODE=ro; PERM=--read-only
@@ -134,6 +152,10 @@ join_spaces() {
       3)
         pending=0
         log "Beitritt zu '${name}' wartet auf Bestätigung: Bitte in der Anytype-App die Anfrage von '${BOT_NAME}' annehmen."
+        ;;
+      4)
+        pending=0
+        report "Beitritt vorübergehend nicht möglich, neuer Versuch in 2 Minuten."
         ;;
       *)
         report "Beitritt mit Einladungslink ${op} fehlgeschlagen."
