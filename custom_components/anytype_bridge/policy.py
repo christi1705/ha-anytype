@@ -10,7 +10,7 @@ This module has no Home Assistant imports so it can be tested on its own.
 from __future__ import annotations
 
 # Writes that everyday use needs: create and edit objects, collections and
-# queries, restore from the bin, comment, mark a chat as read.
+# queries, restore from the bin, mark a chat as read.
 WRITE_TOOLS: frozenset[str] = frozenset(
     {
         "create_object",
@@ -18,7 +18,6 @@ WRITE_TOOLS: frozenset[str] = frozenset(
         "restore_object",
         "create_collection",
         "create_query",
-        "create_discussion",
         "read_chat",
     }
 )
@@ -51,7 +50,8 @@ DELETE_TOOLS: frozenset[str] = frozenset(
 # - publish_object puts content on the public web,
 # - upload_file makes the Anytype server fetch any URL, including addresses
 #   inside the home network, and store the answer where it can be read back,
-# - spaces, keys and chat messages act on other people or on access itself.
+# - spaces, keys, chat messages and comments act on other people or on
+#   access itself.
 NEVER_TOOLS: frozenset[str] = frozenset(
     {
         "publish_object",
@@ -61,6 +61,7 @@ NEVER_TOOLS: frozenset[str] = frozenset(
         "create_api_key",
         "create_auth_challenge",
         "create_chat",
+        "create_discussion",
         "add_chat_message",
         "edit_chat_message",
         "delete_chat_message",
@@ -69,17 +70,34 @@ NEVER_TOOLS: frozenset[str] = frozenset(
     }
 )
 
-_READ_PREFIXES: tuple[str, ...] = ("get_", "list_", "search_")
-_READ_NAMES: frozenset[str] = frozenset({"validate", "auth_whoami"})
+# Reads known from the Anytype API (v2). The server marks every read with
+# readOnlyHint; this list only matters if a server sends no hint at all.
+READ_TOOLS: frozenset[str] = frozenset(
+    {
+        "auth_whoami", "list_schemas", "get_op_schema", "get_schema",
+        "search_global", "search_space", "validate", "list_spaces", "get_space",
+        "list_chats", "get_chat_messages", "get_collection_objects",
+        "get_collection_views", "list_members", "get_member_me", "list_objects",
+        "get_object", "list_properties", "list_property_options",
+        "list_publications", "get_query_objects", "get_query_views",
+        "get_sync_status", "list_templates", "list_types", "get_type",
+        "list_widgets",
+    }
+)
 
 
 def is_read_tool(name: str, read_only_hint: bool | None) -> bool:
-    """Return whether the tool only reads."""
-    if name in NEVER_TOOLS:
+    """Return whether the tool only reads.
+
+    The server's hint wins: a tool it marks as writing is never a read. Without
+    a hint, only tools known to read count as reads; a name that merely looks
+    like a read (get_..., list_...) is not enough.
+    """
+    if name in NEVER_TOOLS or read_only_hint is False:
         return False
     if read_only_hint:
         return True
-    return name.startswith(_READ_PREFIXES) or name in _READ_NAMES
+    return name in READ_TOOLS
 
 
 def is_allowed(

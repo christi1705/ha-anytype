@@ -8,7 +8,7 @@ Lässt Anytype ohne Oberfläche laufen ([anytype-cli](https://github.com/anyprot
 |---|---|
 | `bot_name` | Name des Bot-Kontos, so wie er in deinen Spaces erscheint. Er wird nur beim ersten Start verwendet. |
 | `invite_links` | Einladungslinks der Spaces, denen der Bot beitreten soll (in Anytype: *Space → Teilen*). |
-| `read_only` | `true` erzeugt einen API-Key, der nur lesen darf. |
+| `read_only` | `true` erzeugt einen API-Key, der nur lesen darf. Der vorherige Schreib-Key wird dabei widerrufen. |
 | `prefer_tcp` | `true`, wenn die Synchronisierung hängt, weil dein Netz UDP blockiert. |
 
 ## Ablauf beim Start
@@ -19,6 +19,9 @@ Lässt Anytype ohne Oberfläche laufen ([anytype-cli](https://github.com/anyprot
 4. Zum Schluss übergibt das Add-on Adresse und API-Key an Home Assistant. Die Integration „Anytype Bridge“ wird dabei automatisch gefunden.
 
 ## Sicherheit
+
+- **Einladungslinks entfernen:** Ist der Bot einem Space beigetreten, lösch den Link aus `invite_links` und widerrufe ihn in Anytype. Sonst bleibt er in den Optionen und Backups gespeichert.
+- **Nur eigene Spaces:** Lade den Bot nur in Spaces ein, deren Inhalte von dir stammen. Inhalte anderer (geteilte Spaces, Web-Clips) könnten versteckte Anweisungen an die KI enthalten.
 
 - Das Add-on hat keinen offenen Port. Die API ist nur im internen Home-Assistant-Netz erreichbar und verlangt den API-Key.
 - Geheimnisse erscheinen nie im Log.

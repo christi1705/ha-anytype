@@ -1,5 +1,5 @@
 name: Anytype
-version: "0.1.1"
+version: "0.2.0"
 slug: anytype
 description: Anytype ohne Oberfläche (anytype-cli) – stellt deine Anytype-Spaces der Integration „Anytype Bridge“ bereit.
 url: https://github.com/christi1705/ha-anytype
@@ -20,7 +20,7 @@ options:
   read_only: false
   prefer_tcp: false
 schema:
-  bot_name: str
+  bot_name: match(^[^-].{0,63}$)
   invite_links:
     - password
   read_only: bool

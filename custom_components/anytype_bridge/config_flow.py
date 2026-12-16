@@ -15,6 +15,7 @@ except ImportError:  # pragma: no cover - older Home Assistant
     import voluptuous as vol  # type: ignore[no-redef]
 
 from homeassistant.config_entries import (
+    SOURCE_HASSIO,
     ConfigEntry,
     ConfigFlow,
     ConfigFlowResult,
@@ -34,8 +35,15 @@ from homeassistant.helpers.selector import (
 )
 from homeassistant.helpers.service_info.hassio import HassioServiceInfo
 
-from .client import AnytypeAuthError, AnytypeError, AnytypeMcpClient
+from .client import (
+    AnytypeAuthError,
+    AnytypeError,
+    AnytypeMcpClient,
+    valid_host,
+    valid_port,
+)
 from .const import (
+    CONF_ADDON_SLUG,
     CONF_API_KEY,
     CONF_HOST,
     CONF_PORT,
@@ -61,13 +69,15 @@ class AnytypeBridgeConfigFlow(ConfigFlow, domain=DOMAIN):
 
     async def _async_test(self, data: Mapping[str, Any]) -> str | None:
         """Return an error key, or None when the connection works."""
-        client = AnytypeMcpClient(
-            async_get_clientsession(self.hass),
-            data[CONF_HOST],
-            int(data[CONF_PORT]),
-            data[CONF_API_KEY],
-        )
+        if not valid_host(str(data[CONF_HOST])) or not valid_port(int(data[CONF_PORT])):
+            return "invalid_host"
         try:
+            client = AnytypeMcpClient(
+                async_get_clientsession(self.hass),
+                data[CONF_HOST],
+                int(data[CONF_PORT]),
+                data[CONF_API_KEY],
+            )
             await client.initialize()
         except AnytypeAuthError:
             return "invalid_auth"
@@ -78,17 +88,39 @@ class AnytypeBridgeConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_hassio(
         self, discovery_info: HassioServiceInfo
     ) -> ConfigFlowResult:
-        """Handle the hand-over from the Anytype add-on."""
+        """Handle the hand-over from the Anytype add-on.
+
+        Updates are only taken from the add-on that set the entry up, so no
+        other add-on can redirect the integration or swap its key. A manually
+        set-up entry is never changed by a hand-over.
+        """
         config = discovery_info.config
-        data = {
-            CONF_HOST: config[CONF_HOST],
-            CONF_PORT: int(config.get(CONF_PORT, DEFAULT_PORT)),
-            CONF_API_KEY: config[CONF_API_KEY],
-            CONF_READ_ONLY: bool(config.get(CONF_READ_ONLY, False)),
-        }
+        try:
+            data = {
+                CONF_HOST: str(config[CONF_HOST]),
+                CONF_PORT: int(config.get(CONF_PORT, DEFAULT_PORT)),
+                CONF_API_KEY: str(config[CONF_API_KEY]),
+                CONF_READ_ONLY: bool(config.get(CONF_READ_ONLY, False)),
+                CONF_ADDON_SLUG: discovery_info.slug,
+            }
+        except (KeyError, TypeError, ValueError):
+            return self.async_abort(reason="invalid_discovery")
+        if not valid_host(data[CONF_HOST]) or not valid_port(data[CONF_PORT]):
+            return self.async_abort(reason="invalid_discovery")
+
         await self.async_set_unique_id(DOMAIN)
-        # Already set up: take over a new key or address, then reload.
-        self._abort_if_unique_id_configured(updates=data)
+        entry = self.hass.config_entries.async_entry_for_domain_unique_id(
+            DOMAIN, DOMAIN
+        )
+        if entry is not None:
+            known_slug = entry.data.get(CONF_ADDON_SLUG)
+            # Entries from version 0.1 have no slug yet: one hand-over from
+            # the add-on records it (only for entries the add-on created).
+            if known_slug is None and entry.source != SOURCE_HASSIO:
+                return self.async_abort(reason="not_from_configured_addon")
+            if known_slug is not None and known_slug != discovery_info.slug:
+                return self.async_abort(reason="not_from_configured_addon")
+            self._abort_if_unique_id_configured(updates=data)
         self._discovered = data
         return await self.async_step_hassio_confirm()
 
@@ -112,6 +144,7 @@ class AnytypeBridgeConfigFlow(ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
         if user_input is not None:
             data = {**user_input, CONF_READ_ONLY: False}
+            data[CONF_HOST] = str(data[CONF_HOST]).strip()
             if (error := await self._async_test(data)) is None:
                 return self.async_create_entry(title=TITLE, data=data)
             errors["base"] = error

@@ -23,11 +23,14 @@
     },
     "error": {
       "cannot_connect": "Das Anytype-Add-on ist nicht erreichbar.",
-      "invalid_auth": "Der API-Key wurde abgelehnt."
+      "invalid_auth": "Der API-Key wurde abgelehnt.",
+      "invalid_host": "Ungültiger Host oder Port."
     },
     "abort": {
       "already_configured": "Anytype ist bereits eingerichtet.",
-      "reauth_successful": "Der neue API-Key funktioniert."
+      "reauth_successful": "Der neue API-Key funktioniert.",
+      "not_from_configured_addon": "Diese Übergabe stammt nicht von dem Anytype-Add-on, mit dem die Integration eingerichtet wurde, und wurde ignoriert.",
+      "invalid_discovery": "Die Übergabe vom Add-on war unvollständig."
     }
   },
   "options": {

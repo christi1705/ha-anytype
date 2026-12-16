@@ -40,6 +40,7 @@ SERVE_PID=$!
 # shellcheck disable=SC2329  # wird über trap aufgerufen
 shutdown() {
   log "Beende Anytype ..."
+  rm -f "$STATE/.links"
   kill -TERM "$SERVE_PID" 2>/dev/null
   wait "$SERVE_PID" 2>/dev/null
   exit 0
@@ -78,8 +79,9 @@ report() {
 ACC="$(cat "$STATE/account_id" 2>/dev/null || true)"
 if [ -z "$ACC" ]; then
   log "Lege Bot-Konto '${BOT_NAME}' an (nur beim ersten Start) ..."
-  run_json anytype auth create "$BOT_NAME" --json --expect-account none \
-    --operation-id ha-bridge-account --listen-address "$LISTEN"
+  # "--" beendet die Optionen: ein Name, der mit "-" beginnt, bleibt ein Name.
+  run_json anytype auth create --json --expect-account none \
+    --operation-id ha-bridge-account --listen-address "$LISTEN" -- "$BOT_NAME"
   ACC="$(printf '%s' "$OUT" | jq -r '.result.account.id // .result.account_id // empty' 2>/dev/null)"
   if [ "$RC" -ne 0 ] || [ -z "$ACC" ]; then
     report "FEHLER: Bot-Konto konnte nicht angelegt werden."
@@ -109,26 +111,57 @@ done
 log "Bot-Konto angemeldet."
 
 # --- 2. API-Key ----------------------------------------------------------------
+KEY_NAME="Claude HA Bridge"
 if [ "$READ_ONLY" = "true" ]; then
-  MODE=ro; PERM=--read-only
+  MODE=ro; PERM=--read-only; OTHER=rw; OTHER_PERMISSION="read_write"
 else
-  MODE=rw; PERM=--read-write
+  MODE=rw; PERM=--read-write; OTHER=ro; OTHER_PERMISSION="read"
 fi
 KEYFILE="$STATE/api_key_${MODE}"
 if [ ! -s "$KEYFILE" ]; then
+  # Eine Operations-ID je erzeugtem Key. Sie wird vor dem Aufruf gespeichert,
+  # damit ein abgebrochener Aufruf beim nächsten Start fortgesetzt statt
+  # doppelt ausgeführt wird.
+  OPFILE="$STATE/key_op_${MODE}"
+  [ -s "$OPFILE" ] || printf 'ha-bridge-key-%s-%s' "$MODE" "$(date +%s)" > "$OPFILE"
   log "Erzeuge API-Key (${MODE}) ..."
-  run_json anytype auth apikey create "Claude HA Bridge" --json --expect-account "$ACC" \
-    --operation-id "ha-bridge-key-${MODE}" --all-spaces "$PERM" --include-secret
-  KEY="$(printf '%s' "$OUT" | jq -r '.result.api_key // empty' 2>/dev/null)"
-  if [ "$RC" -ne 0 ] || [ -z "$KEY" ]; then
+  run_json anytype auth apikey create --json --expect-account "$ACC" \
+    --operation-id "$(cat "$OPFILE")" --all-spaces "$PERM" --include-secret -- "$KEY_NAME"
+  if [ "$RC" -ne 0 ] || ! printf '%s' "$OUT" | jq -er '.result.api_key // empty' > "$KEYFILE.tmp" 2>/dev/null; then
+    rm -f "$KEYFILE.tmp"
+    OUT="$(printf '%s' "$OUT" | jq 'del(.result.api_key)' 2>/dev/null)"
     report "FEHLER: API-Key konnte nicht erzeugt werden."
     sleep 30
     exit 1
   fi
-  printf '%s' "$KEY" > "$KEYFILE"
-  KEY=""
+  OUT=""
+  # jq hängt einen Zeilenumbruch an, der nicht zum Key gehört.
+  tr -d '\n' < "$KEYFILE.tmp" > "$KEYFILE" && rm -f "$KEYFILE.tmp"
   log "API-Key erzeugt."
 fi
+
+# Keys des anderen Modus widerrufen, z. B. den Schreib-Key nach dem Wechsel
+# auf read_only. Sonst bliebe er gültig und läge weiter im Backup.
+run_json anytype auth apikey list --json --expect-account "$ACC"
+if [ "$RC" -eq 0 ]; then
+  printf '%s' "$OUT" | jq -r --arg name "$KEY_NAME" --arg perm "$OTHER_PERMISSION" \
+    '.result.credentials[]? | select(.application_name == $name and .grant.permission == $perm) | .credential_id' \
+    > "$STATE/.revoke"
+  while IFS= read -r cred; do
+    [ -z "$cred" ] && continue
+    op="ha-bridge-revoke-$(printf '%s' "$cred" | tr -cd 'A-Za-z0-9' | cut -c1-40)"
+    run_json anytype auth apikey revoke --json --expect-account "$ACC" --operation-id "$op" -- "$cred"
+    if [ "$RC" -eq 0 ]; then
+      log "Alten API-Key (${OTHER}) widerrufen."
+    else
+      report "WARNUNG: Alter API-Key (${OTHER}) konnte nicht widerrufen werden."
+    fi
+  done < "$STATE/.revoke"
+  rm -f "$STATE/.revoke"
+else
+  report "WARNUNG: API-Keys konnten nicht geprüft werden."
+fi
+rm -f "$STATE/api_key_${OTHER}" "$STATE/key_op_${OTHER}"
 
 # --- 3. Spaces beitreten -------------------------------------------------------
 # Gibt 0 zurück, wenn noch Beitritte auf Bestätigung warten.
@@ -166,23 +199,30 @@ join_spaces() {
   return $pending
 }
 
-if [ "$(jq '.invite_links | length' "$OPTS")" -eq 0 ]; then
+if [ "$(jq '.invite_links | length' "$OPTS")" -eq 0 ] && ! ls "$STATE"/joined_* > /dev/null 2>&1; then
   log "Noch keine Einladungslinks eingetragen. Erzeuge in Anytype einen Einladungslink für den Space und trage ihn in den Add-on-Optionen ein."
 fi
 join_spaces
 JOIN_PENDING=$?
 
 # --- 4. Übergabe an Home Assistant ---------------------------------------------
-if jq -n --arg host "$HOST" --argjson port "$PORT" --rawfile key "$KEYFILE" \
-  --argjson ro "$( [ "$MODE" = ro ] && echo true || echo false )" \
-  '{service: "anytype_bridge", config: {host: $host, port: $port, api_key: $key, read_only: $ro}}' \
-  | curl -fsS -X POST \
-      -H "Authorization: Bearer ${SUPERVISOR_TOKEN}" \
-      -H "Content-Type: application/json" \
-      --data @- http://supervisor/discovery > /dev/null; then
+# Gibt 0 zurück, wenn die Übergabe geklappt hat.
+send_discovery() {
+  jq -n --arg host "$HOST" --argjson port "$PORT" --rawfile key "$KEYFILE" \
+    --argjson ro "$( [ "$MODE" = ro ] && echo true || echo false )" \
+    '{service: "anytype_bridge", config: {host: $host, port: $port, api_key: $key, read_only: $ro}}' \
+    | curl -fsS -X POST \
+        -H "Authorization: Bearer ${SUPERVISOR_TOKEN}" \
+        -H "Content-Type: application/json" \
+        --data @- http://supervisor/discovery > /dev/null
+}
+
+if send_discovery; then
+  DISCOVERY_DONE=1
   log "Verbindungsdaten an Home Assistant übergeben (Integration 'Anytype Bridge')."
 else
-  log "WARNUNG: Übergabe an Home Assistant fehlgeschlagen."
+  DISCOVERY_DONE=0
+  log "WARNUNG: Übergabe an Home Assistant fehlgeschlagen, neuer Versuch in 2 Minuten."
 fi
 
 log "Bereit. API intern unter http://${HOST}:${PORT} (nur im Home-Assistant-Netz)."
@@ -194,6 +234,10 @@ while kill -0 "$SERVE_PID" 2>/dev/null; do
   if [ "$JOIN_PENDING" -eq 0 ]; then
     join_spaces
     JOIN_PENDING=$?
+  fi
+  if [ "$DISCOVERY_DONE" -eq 0 ] && send_discovery; then
+    DISCOVERY_DONE=1
+    log "Verbindungsdaten an Home Assistant übergeben."
   fi
 done
 

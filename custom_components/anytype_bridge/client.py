@@ -13,13 +13,29 @@ from __future__ import annotations
 import asyncio
 import itertools
 import json
+import re
 from typing import Any
 
 import aiohttp
+from yarl import URL
 
 PROTOCOL_VERSION = "2025-06-18"
 LIST_TIMEOUT = 20
 CALL_TIMEOUT = 75  # the server itself gives a call 60 s
+MAX_RESPONSE_BYTES = 8 * 1024 * 1024
+
+# A hostname or an IPv4 address: letters, digits, dots and hyphens only.
+_HOST_RE = re.compile(r"^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?$")
+
+
+def valid_host(host: str) -> bool:
+    """Return whether host is a plain hostname or IPv4 address."""
+    return bool(_HOST_RE.match(host)) and ".." not in host
+
+
+def valid_port(port: int) -> bool:
+    """Return whether port is a valid TCP port."""
+    return 1 <= port <= 65535
 
 
 class AnytypeError(Exception):
@@ -62,8 +78,10 @@ class AnytypeMcpClient:
         self, session: aiohttp.ClientSession, host: str, port: int, api_key: str
     ) -> None:
         """Store the connection details."""
+        if not valid_host(host) or not valid_port(port):
+            raise AnytypeError(f"Invalid address {host!r}:{port}")
         self._session = session
-        self._url = f"http://{host}:{port}/mcp/full"
+        self._url = URL.build(scheme="http", host=host, port=port, path="/mcp/full")
         self._api_key = api_key
         self._ids = itertools.count(1)
         self.instructions: str = ""
@@ -87,15 +105,19 @@ class AnytypeMcpClient:
                 json=payload,
                 headers=headers,
                 timeout=aiohttp.ClientTimeout(total=timeout),
+                allow_redirects=False,
             ) as resp:
-                text = await resp.text()
+                raw = await resp.content.read(MAX_RESPONSE_BYTES + 1)
+                if len(raw) > MAX_RESPONSE_BYTES:
+                    raise AnytypeError("Response from Anytype is too large")
+                text = raw.decode("utf-8", errors="replace")
                 if resp.status in (401, 403):
                     raise AnytypeAuthError(
                         f"Anytype refused the API key (HTTP {resp.status})"
                     )
                 if resp.status == 429:
                     raise AnytypeError("Anytype is busy, try again in a moment")
-                if resp.status >= 400:
+                if resp.status >= 300:
                     raise AnytypeError(
                         f"Anytype answered HTTP {resp.status}: {text[:300]}"
                     )
@@ -119,7 +141,7 @@ class AnytypeMcpClient:
             {
                 "protocolVersion": PROTOCOL_VERSION,
                 "capabilities": {},
-                "clientInfo": {"name": "home-assistant-anytype-bridge", "version": "0.1.0"},
+                "clientInfo": {"name": "home-assistant-anytype-bridge", "version": "0.2.0"},
             },
             LIST_TIMEOUT,
         )

@@ -31,17 +31,27 @@ Danach sieht Claude im Home-Assistant-Connector zwei neue Tools: `anytype_search
 
 - **Kein offener Port:** Das Add-on veröffentlicht keinen Port und hat keine Ingress-Seite. Die API ist nur im internen HA-Netz erreichbar, verlangt einen API-Key und nimmt nur Anfragen an den Hostnamen des Add-ons an.
 - **Nur freigegebene Benutzer:** Nur die gewählten Benutzer haben Zugriff, ohne Auswahl nur Administratoren. Anfragen ohne Benutzer, etwa von Sprachsatelliten, lehnt die Integration immer ab. Benutzer und Freigabe werden bei jedem Aufruf neu geprüft.
-- **Freigabeliste statt Sperrliste:** Lesen ist immer erlaubt. Bei den Schreibaktionen sind standardmäßig nur diese erlaubt: Objekte anlegen, bearbeiten und wiederherstellen, Sammlungen und Abfragen anlegen, Kommentare schreiben und Chats als gelesen markieren. Schreib-Tools, die spätere Anytype-Versionen neu einführen, bleiben gesperrt, bis sie in `policy.py` stehen.
+- **Freigabeliste statt Sperrliste:** Lesen ist erlaubt, wenn der Server ein Tool als lesend markiert. Bei den Schreibaktionen sind standardmäßig nur diese erlaubt: Objekte anlegen, bearbeiten und wiederherstellen, Sammlungen und Abfragen anlegen und Chats als gelesen markieren. Schreib-Tools, die spätere Anytype-Versionen neu einführen, bleiben gesperrt, bis sie in `policy.py` stehen.
 - **Per Option zuschaltbar:** Änderungen an Typen, Eigenschaften, Vorlagen und Widgets sowie das Löschen. Beides ist standardmäßig aus.
 - **Nie verfügbar:**
   - Veröffentlichen im Web (`publish_object`).
   - Dateien von URLs laden (`upload_file`), weil der Server damit Adressen im Heimnetz abrufen könnte.
   - Spaces anlegen oder ändern.
   - API-Keys erzeugen.
-  - Chat-Nachrichten schreiben, ändern oder löschen.
+  - Chat-Nachrichten und Kommentare schreiben, ändern oder löschen.
+- **Nur vom eigenen Add-on:** Verbindungsdaten nimmt die Integration nur von dem Add-on an, mit dem sie eingerichtet wurde. Manuell eingerichtete Einträge ändert eine Übergabe nie.
+- **Wechsel auf read_only:** Der vorherige Schreib-Key wird in Anytype widerrufen und gelöscht.
 - **Eigene Bot-Rechte:** Der Bot sieht nur Spaces, in die du ihn eingeladen hast. Laut anytype-cli kann ein API-Key nur Objekte löschen, die unter seinem eigenen Namen angelegt wurden. Den Zugriff entziehst du jederzeit, indem du den Bot in Anytype aus dem Space entfernst.
 - **Geheimnisse:** Konto-Schlüssel, API-Key und Einladungslinks erscheinen nie im Log. Sie liegen mit Rechten 0600 unter `/data` und sind damit Teil der HA-Backups. Speichere Backups deshalb nur verschlüsselt.
 - **Wenig Fremdcode:** Im Add-on läuft nur die anytype-cli, in fester Version und mit Prüfsumme. Die Integration braucht keine zusätzlichen Python-Pakete.
+
+## Restrisiko: Anweisungen in Inhalten
+
+Steht der MCP-Server von Home Assistant auf „All LLM APIs“, landen Anytype-Inhalte im selben Kontext wie die Steuer-Tools von Home Assistant. Ein Text in Anytype, etwa in einem Web-Clip oder einem geteilten Space, könnte versuchen, die KI zu einer Aktion zu verleiten. Die Integration weist die KI ausdrücklich an, Anytype-Inhalte nur als Daten zu behandeln. Eine harte Grenze ist das aber nicht. Deshalb:
+
+- Lade den Bot nur in Spaces ein, deren Inhalte von dir stammen.
+- Gib Schlösser, Alarmanlage und ähnliche Entitäten nicht für Assist frei. Alternativ stellst du den MCP-Server so ein, dass er nicht „All LLM APIs“ bereitstellt.
+- `patch_object` kann Inhalte überschreiben. Frühere Fassungen holst du über die Versionshistorie von Anytype zurück.
 
 ## Tests
 

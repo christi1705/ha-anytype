@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from custom_components.anytype_bridge import policy  # noqa: E402
 from custom_components.anytype_bridge.client import (  # noqa: E402
     AnytypeAuthError,
+    AnytypeError,
     AnytypeMcpClient,
     parse_body,
 )
@@ -72,6 +73,14 @@ def test_policy_options() -> None:
     assert policy.is_allowed("get_object", True, read_only=True)
     # unknown future write tools stay blocked
     assert not policy.is_allowed("archive_everything", False, allow_delete=True)
+    # an explicit "writes" from the server beats a name that looks like a read
+    assert not policy.is_allowed("get_object", False)
+    assert not policy.is_allowed("list_new_thing", False, read_only=True)
+    # without a hint, only known reads count; a read-looking name is not enough
+    assert policy.is_allowed("get_object", None)
+    assert not policy.is_allowed("get_secret_keys", None)
+    # comments are never available
+    assert not policy.is_allowed("create_discussion", False, allow_schema_changes=True, allow_delete=True)
 
 
 def test_every_op_is_classified() -> None:
@@ -152,6 +161,13 @@ async def test_client(aiohttp_server_factory, sse: bool) -> None:
         with pytest.raises(AnytypeAuthError):
             await bad.initialize()
 
+        # nothing but a plain host is accepted (no user info, paths or fragments)
+        for host in ("evil.com@127.0.0.1", "127.0.0.1/x", "a#b", "", "-x"):
+            with pytest.raises(AnytypeError):
+                AnytypeMcpClient(session, host, port, API_KEY)
+        with pytest.raises(AnytypeError):
+            AnytypeMcpClient(session, "127.0.0.1", 70000, API_KEY)
+
 
 # --- LLM API against the real Home Assistant llm helper ---------------------------
 
@@ -212,6 +228,7 @@ async def test_llm_api(aiohttp_server_factory, tmp_path) -> None:
             published = _format_tool(tool, inst.custom_serializer)
             assert published.input_schema["type"] == "object"
         assert "Use search first." in inst.api_prompt
+        assert "Not available: deleting" in inst.api_prompt
 
         # search
         res = await inst.async_call_tool(llm.ToolInput("anytype_search_tools", {"query": "object"}))
@@ -238,6 +255,15 @@ async def test_llm_api(aiohttp_server_factory, tmp_path) -> None:
             res = await inst.tools[1].async_call(hass, llm.ToolInput("anytype_call_tool", {"name": "get_object"}), ctx(user))
             assert res.error
 
+        # a deactivated or deleted user loses access, even when listed
+        entry.options["allowed_users"] = ["admin"]
+        hass.auth.users["admin"].is_active = False
+        assert not (await llm.async_get_api(hass, "anytype_bridge", ctx("admin"))).tools
+        hass.auth.users["admin"].is_active = True
+        entry.options["allowed_users"] = ["ghost"]
+        assert not (await llm.async_get_api(hass, "anytype_bridge", ctx("ghost"))).tools
+        entry.options = {}
+
         # explicit allow-list wins over admin status
         entry.options["allowed_users"] = ["kid"]
         assert (await llm.async_get_api(hass, "anytype_bridge", ctx("kid"))).tools
@@ -247,6 +273,7 @@ async def test_llm_api(aiohttp_server_factory, tmp_path) -> None:
         entry.options = {"allow_delete": True}
         access.invalidate()
         inst = await llm.async_get_api(hass, "anytype_bridge", ctx("admin"))
+        assert "deleting" not in inst.api_prompt
         res = await inst.async_call_tool(llm.ToolInput("anytype_call_tool", {"name": "delete_object", "arguments": {}}))
         assert not res.error
         unregister()

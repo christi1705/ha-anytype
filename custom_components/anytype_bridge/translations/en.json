@@ -23,11 +23,14 @@
     },
     "error": {
       "cannot_connect": "Cannot reach the Anytype add-on.",
-      "invalid_auth": "The API key was refused."
+      "invalid_auth": "The API key was refused.",
+      "invalid_host": "Invalid host or port."
     },
     "abort": {
       "already_configured": "Anytype is already set up.",
-      "reauth_successful": "The new API key works."
+      "reauth_successful": "The new API key works.",
+      "not_from_configured_addon": "This hand-over does not come from the Anytype add-on that set up the integration; it was ignored.",
+      "invalid_discovery": "The hand-over from the add-on was incomplete."
     }
   },
   "options": {
