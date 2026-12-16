@@ -1,0 +1,27 @@
+name: Anytype
+version: "0.1.0"
+slug: anytype
+description: Anytype ohne Oberfläche (anytype-cli) – stellt deine Anytype-Spaces der Integration „Anytype Bridge“ bereit.
+url: https://github.com/christi1705/ha-anytype
+arch:
+  - amd64
+  - aarch64
+init: false
+startup: application
+boot: auto
+backup: hot
+# Kein Port nach außen, keine Ingress-Seite: Die API ist nur im internen
+# Home-Assistant-Netz erreichbar und verlangt einen API-Key.
+discovery:
+  - anytype_bridge
+options:
+  bot_name: Claude HA Bot
+  invite_links: []
+  read_only: false
+  prefer_tcp: false
+schema:
+  bot_name: str
+  invite_links:
+    - password
+  read_only: bool
+  prefer_tcp: bool

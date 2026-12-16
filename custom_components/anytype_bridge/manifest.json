@@ -1,0 +1,13 @@
+{
+  "domain": "anytype_bridge",
+  "name": "Anytype Bridge",
+  "after_dependencies": ["hassio"],
+  "codeowners": ["@christi1705"],
+  "config_flow": true,
+  "documentation": "https://github.com/christi1705/ha-anytype",
+  "integration_type": "service",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/christi1705/ha-anytype/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}

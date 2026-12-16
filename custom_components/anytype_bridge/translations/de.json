@@ -1,0 +1,49 @@
+{
+  "config": {
+    "step": {
+      "hassio_confirm": {
+        "title": "Anytype",
+        "description": "Home Assistant mit dem Anytype-Add-on verbinden? Die Tools erscheinen dann als LLM-API „Anytype“ (und im MCP-Server von Home Assistant)."
+      },
+      "user": {
+        "title": "Anytype",
+        "data": {
+          "host": "Host",
+          "port": "Port",
+          "api_key": "API-Key"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Anytype",
+        "description": "Der Anytype-API-Key wurde abgelehnt. Bitte einen neuen eingeben (anytype auth apikey create).",
+        "data": {
+          "api_key": "API-Key"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Das Anytype-Add-on ist nicht erreichbar.",
+      "invalid_auth": "Der API-Key wurde abgelehnt."
+    },
+    "abort": {
+      "already_configured": "Anytype ist bereits eingerichtet.",
+      "reauth_successful": "Der neue API-Key funktioniert."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Zugriff auf Anytype",
+        "data": {
+          "allowed_users": "Benutzer mit Zugriff auf Anytype",
+          "allow_schema_changes": "Änderungen an Typen, Eigenschaften, Vorlagen und Widgets erlauben",
+          "allow_delete": "Löschen erlauben"
+        },
+        "data_description": {
+          "allowed_users": "Leer: alle Administratoren. Anfragen ohne Benutzer (z. B. Sprachsatelliten) werden immer abgelehnt.",
+          "allow_delete": "Nicht empfohlen: Inhalte aus Anytype könnten die KI zum Löschen verleiten."
+        }
+      }
+    }
+  }
+}
